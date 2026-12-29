@@ -421,6 +421,24 @@ stages:
             if ($exitCode -gt 7) { throw "Robocopy failed ($exitCode) copying from '$Source' to '$Destination'." }
           }
 
+          function Move-DirectorySafe {
+            param(
+              [Parameter(Mandatory)][string]$Path,
+              [Parameter(Mandatory)][string]$Destination
+            )
+            # Directory.Move is a plain rename. Move-Item can leave a partial destination behind when it fails.
+            for ($i = 1; $i -le 5; $i++) {
+              try {
+                [IO.Directory]::Move($Path, $Destination)
+                return
+              } catch {
+                if ($i -eq 5) { throw }
+                Write-Warning "Move attempt $i failed for '$Path': $($_.Exception.Message)"
+                Start-Sleep -Seconds (2 * $i)
+              }
+            }
+          }
+
           function Publish-DirectoryAtomic {
             param(
               [Parameter(Mandatory)][string]$StagedPath,
@@ -432,12 +450,12 @@ stages:
             Remove-PathSafe -Path $OldPath
             try {
               if (Test-Path -LiteralPath $DestinationPath) {
-                Move-Item -LiteralPath $DestinationPath -Destination $OldPath -Force -ErrorAction Stop
+                Move-DirectorySafe -Path $DestinationPath -Destination $OldPath
               }
-              Move-Item -LiteralPath $StagedPath -Destination $DestinationPath -Force -ErrorAction Stop
+              Move-DirectorySafe -Path $StagedPath -Destination $DestinationPath
             } catch {
               if ((-not (Test-Path -LiteralPath $DestinationPath)) -and (Test-Path -LiteralPath $OldPath)) {
-                try { Move-Item -LiteralPath $OldPath -Destination $DestinationPath -Force -ErrorAction Stop }
+                try { Move-DirectorySafe -Path $OldPath -Destination $DestinationPath }
                 catch { Write-Warning "Rollback failed for '$DestinationPath': $($_.Exception.Message)" }
               }
               throw
